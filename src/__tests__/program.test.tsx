@@ -61,6 +61,18 @@ describe('the program a line runs', () => {
     expect(programOf('make gate && cd /x').name).toBe('make');
     expect(programOf('cd /x').name).toBe('cd');
   });
+  it('skips a leading cd that ends at a new line', () => {
+    expect(programOf('cd /repo\nnpm test').name).toBe('npm');
+    expect(programOf('cd /repo\r\nnpm test').name).toBe('npm');
+    expect(programOf('cd /repo &&\nnpm test').name).toBe('npm');
+    expect(programOf('cd /repo && \\\n  npm test').name).toBe('npm');
+    expect(programOf('cd\nnpm test').name).toBe('npm');
+    expect(programOf('cd /a\ncd b\n\n# the gate\nmake gate').name).toBe('make');
+    expect(programOf('cd /repo # go there\nnpm test').name).toBe('npm');
+    // With nothing to run after it, the cd is the command.
+    expect(programOf('cd /repo\n').name).toBe('cd');
+    expect(programOf('cd /repo &&\n# later').name).toBe('cd');
+  });
   it('skips blank lines and comments before the command', () => {
     expect(programOf('# run the tests\nnpm test')).toEqual({ name: 'npm', verb: 'running' });
     expect(programOf('\n  \n\tnpm test').name).toBe('npm');

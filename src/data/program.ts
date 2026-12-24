@@ -14,13 +14,12 @@ const VERBS = new Map<string, string>([['coderabbit', 'reviewing']]);
 const WORD = /(?:[^\s"']|"[^"]*"|'[^']*')+/g;
 const ASSIGNMENT = /^[A-Za-z_][A-Za-z0-9_]*=/;
 
-// The program a command line runs: the first word of the first command that is
-// not a `cd`.
-// Leading `cd <path>` segments, each joined to the rest by && or ;.
-const LEADING_CD = /^\s*cd(?:\s+(?:"[^"]*"|'[^']*'|[^\s;&]+))?\s*(?:&&|;)\s*/;
+// A leading `cd <path>`, ended by &&, ; or a new line. A comment may follow
+// it on its line, and a backslash may carry it on to the next.
+const LEADING_CD = /^cd(?:[ \t]+(?:"[^"]*"|'[^']*'|[^\s;&]+))?(?:[ \t]|\\\n)*(?:&&|;|(?:(?<=[ \t])#[^\n]*)?\n)/;
 
-// A line that runs nothing: blank, or only a comment.
-const RUNS_NOTHING = /^\s*(?:#|$)/;
+// What runs nothing ahead of a command: space, comments and joined lines.
+const RUNS_NOTHING = /^(?:\s|\\\n|#[^\n]*)*/;
 
 const ENV_VALUE_FLAGS = new Set(['-u', '-C', '-P', '-a', '--unset', '--chdir', '--argv0']);
 const SHORT_VALUE_FLAGS = new Set(['u', 'C', 'P', 'a']);
@@ -89,10 +88,18 @@ function envProgram(words: string[], start: number): string | undefined {
   return undefined;
 }
 
+// The program a command line runs: the first word of the first command that is
+// not a leading `cd`.
 export function programOf(line: string): Program {
-  let rest = line.split('\n').find((l) => !RUNS_NOTHING.test(l)) ?? '';
-  for (let m = LEADING_CD.exec(rest); m; m = LEADING_CD.exec(rest)) rest = rest.slice(m[0].length);
-  const first = rest.match(WORD) ?? [];
+  const skip = (s: string) => s.replace(RUNS_NOTHING, '');
+  let rest = skip(line.replace(/\r\n/g, '\n'));
+  for (let m = LEADING_CD.exec(rest); m; m = LEADING_CD.exec(rest)) {
+    const next = skip(rest.slice(m[0].length));
+    // A cd with nothing to run after it is itself the command.
+    if (!next) break;
+    rest = next;
+  }
+  const first = rest.split('\n')[0].match(WORD) ?? [];
   const at = first.findIndex((w) => !ASSIGNMENT.test(w));
   const base = (w: string) => w.replace(/^["']|["']$/g, '').split('/').filter(Boolean).pop() ?? '';
   const word = at >= 0 && base(first[at]) === 'env' ? envProgram(first, at) : at >= 0 ? first[at] : undefined;
